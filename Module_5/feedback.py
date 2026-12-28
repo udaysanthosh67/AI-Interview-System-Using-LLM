@@ -1,18 +1,29 @@
+
+import os
 import requests
+from dotenv import load_dotenv
 
 
 # ============================================================
-# GROQ API KEY
+# LOAD ENVIRONMENT VARIABLES
 # ============================================================
 
-API_KEY = "***REMOVED***"
+BASE_DIR = os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))
+)
+
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 
 # ============================================================
-# GROQ MODEL
+# GROQ API CONFIGURATION
 # ============================================================
+
+API_KEY = os.getenv("GROQ_API_KEY")
 
 MODEL = "openai/gpt-oss-120b"
+
+API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
 # ============================================================
@@ -21,17 +32,20 @@ MODEL = "openai/gpt-oss-120b"
 
 def generate_feedback(questions, answers):
 
-    if not API_KEY or API_KEY == "YOUR_GROQ_API_KEY":
-        return "ERROR: GROQ API KEY is not set."
+    # Check API key
+    if not API_KEY:
+        return "ERROR: GROQ API KEY is missing. Check your .env file."
 
+    # Check questions
+    if not questions:
+        return "ERROR: No interview questions found."
+
+    # Prepare interview details
     interview_data = ""
 
     for index, question in enumerate(questions):
 
-        answer = answers.get(
-            index,
-            "No Answer"
-        )
+        answer = answers.get(index, "No Answer")
 
         interview_data += f"""
 Question {index + 1}:
@@ -43,10 +57,11 @@ Candidate Answer:
 -----------------------------------
 """
 
+    # Create AI prompt
     prompt = f"""
 You are an expert AI Interview Evaluator.
 
-Evaluate the candidate's interview answers.
+Evaluate the candidate's interview answers carefully.
 
 Give feedback in exactly this format:
 
@@ -73,13 +88,13 @@ Interview Details:
 {interview_data}
 """
 
-    url = "https://api.groq.com/openai/v1/chat/completions"
-
+    # Request headers
     headers = {
         "Authorization": f"Bearer {API_KEY}",
         "Content-Type": "application/json"
     }
 
+    # Request data
     data = {
         "model": MODEL,
         "messages": [
@@ -94,58 +109,46 @@ Interview Details:
 
     try:
 
+        # Send request to Groq
         response = requests.post(
-            url,
+            API_URL,
             headers=headers,
             json=data,
             timeout=60
         )
 
+        # Check API errors
         if response.status_code != 200:
-
             return (
-                "Groq API Error:\n"
-                + response.text
+                f"Groq API Error ({response.status_code}):\n"
+                f"{response.text}"
             )
 
+        # Read JSON response
         result = response.json()
 
-        choices = result.get(
-            "choices",
-            []
-        )
+        choices = result.get("choices", [])
 
         if not choices:
+            return "ERROR: No feedback was generated."
 
-            return "No feedback was generated."
+        # Extract AI feedback
+        feedback = choices[0]["message"]["content"]
 
-        message = choices[0].get(
-            "message",
-            {}
-        )
-
-        return message.get(
-            "content",
-            "No feedback was generated."
-        )
+        return feedback or "No feedback was generated."
 
     except requests.exceptions.Timeout:
 
-        return (
-            "Groq request timed out. "
-            "Please try again."
-        )
+        return "ERROR: Groq request timed out. Try again."
 
     except requests.exceptions.RequestException as error:
 
-        return (
-            "Groq connection error:\n"
-            + str(error)
-        )
+        return f"ERROR: Groq connection failed: {error}"
+
+    except (KeyError, TypeError, ValueError) as error:
+
+        return f"ERROR: Invalid Groq response: {error}"
 
     except Exception as error:
 
-        return (
-            "Error:\n"
-            + str(error)
-        )
+        return f"ERROR: {error}"
