@@ -34,68 +34,76 @@ def generate_feedback(questions, answers):
 
     # Check API key
     if not API_KEY:
-        return "ERROR: GROQ API KEY is missing. Check your .env file."
+        return "ERROR: GROQ_API_KEY not found in .env file."
 
     # Check questions
     if not questions:
         return "ERROR: No interview questions found."
 
-    # Prepare interview details
+    # Check answers
+    if not answers:
+        return "ERROR: No interview answers found."
+
+    # Prepare interview information
     interview_data = ""
 
-    for index, question in enumerate(questions):
-
-        answer = answers.get(index, "No Answer")
-
+    for i, (question, answer) in enumerate(
+        zip(questions, answers), start=1
+    ):
         interview_data += f"""
-Question {index + 1}:
-{question}
+Question {i}: {question}
 
-Candidate Answer:
-{answer}
+Candidate Answer: {answer}
 
------------------------------------
 """
 
-    # Create AI prompt
+    # ========================================================
+    # AI PROMPT
+    # ========================================================
+
     prompt = f"""
-You are an expert AI Interview Evaluator.
+You are an experienced technical interviewer and
+professional interview evaluator.
 
-Evaluate the candidate's interview answers carefully.
-
-Give feedback in exactly this format:
-
-OVERALL SCORE:
-Give a score out of 10.
-
-STRENGTHS:
-Mention the candidate's strengths.
-
-WEAKNESSES:
-Mention areas that need improvement.
-
-QUESTION-WISE FEEDBACK:
-Give short feedback for each answer.
-
-SUGGESTIONS:
-Give practical suggestions to improve interview performance.
-
-FINAL RESULT:
-Give a short overall conclusion.
-
-Interview Details:
+Evaluate the following candidate interview answers.
 
 {interview_data}
+
+Provide detailed feedback using these sections:
+
+1. Overall Performance
+2. Technical Knowledge
+3. Communication Skills
+4. Answer Quality
+5. Strengths
+6. Weaknesses
+7. Areas for Improvement
+8. Suggestions for Better Answers
+9. Final Interview Score (out of 10)
+10. Final Recommendation
+
+Give honest, constructive and beginner-friendly feedback.
+
+Evaluate each answer based on correctness, clarity,
+relevance and technical understanding.
+
+Do not invent information about the candidate.
 """
 
-    # Request headers
+    # ========================================================
+    # API HEADERS
+    # ========================================================
+
     headers = {
         "Authorization": f"Bearer {API_KEY}",
         "Content-Type": "application/json"
     }
 
-    # Request data
-    data = {
+    # ========================================================
+    # API REQUEST DATA
+    # ========================================================
+
+    payload = {
         "model": MODEL,
         "messages": [
             {
@@ -107,48 +115,70 @@ Interview Details:
         "max_tokens": 3000
     }
 
+    # ========================================================
+    # SEND REQUEST TO GROQ
+    # ========================================================
+
     try:
 
-        # Send request to Groq
         response = requests.post(
             API_URL,
             headers=headers,
-            json=data,
+            json=payload,
             timeout=60
         )
 
-        # Check API errors
-        if response.status_code != 200:
-            return (
-                f"Groq API Error ({response.status_code}):\n"
-                f"{response.text}"
-            )
+        # Check HTTP errors
+        response.raise_for_status()
 
-        # Read JSON response
+        # Convert response into JSON
         result = response.json()
 
-        choices = result.get("choices", [])
-
-        if not choices:
-            return "ERROR: No feedback was generated."
-
         # Extract AI feedback
-        feedback = choices[0]["message"]["content"]
+        feedback = result["choices"][0]["message"]["content"]
 
-        return feedback or "No feedback was generated."
+        if not feedback:
+            return "ERROR: Groq returned an empty feedback response."
+
+        return feedback
+
+    # ========================================================
+    # ERROR HANDLING
+    # ========================================================
 
     except requests.exceptions.Timeout:
 
-        return "ERROR: Groq request timed out. Try again."
+        return "ERROR: Groq API request timed out. Try again."
 
-    except requests.exceptions.RequestException as error:
+    except requests.exceptions.HTTPError:
 
-        return f"ERROR: Groq connection failed: {error}"
+        if response.status_code == 401:
+            return "ERROR: Invalid Groq API key. Check your .env file."
 
-    except (KeyError, TypeError, ValueError) as error:
+        elif response.status_code == 429:
+            return "ERROR: Groq API rate limit exceeded. Try later."
 
-        return f"ERROR: Invalid Groq response: {error}"
+        elif response.status_code == 400:
+            return "ERROR: Invalid API request. Check model and payload."
 
-    except Exception as error:
+        else:
+            return (
+                f"ERROR: Groq API returned "
+                f"{response.status_code}: {response.text}"
+            )
 
-        return f"ERROR: {error}"
+    except requests.exceptions.ConnectionError:
+
+        return "ERROR: Unable to connect to Groq API. Check internet."
+
+    except (KeyError, IndexError, ValueError):
+
+        return "ERROR: Invalid response received from Groq API."
+
+    except requests.exceptions.RequestException as e:
+
+        return f"ERROR: API request failed: {str(e)}"
+
+    except Exception as e:
+
+        return f"ERROR: Unexpected error: {str(e)}"
